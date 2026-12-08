@@ -97,10 +97,12 @@ void md5_print_digest (unsigned char *digest);
 int init_global_symtable (void);
 unsigned int tlvtreelen  (struct tlv *tlv);
 int parse_config_file (char *file, struct tlv **parse_tree_result);
+int parse_config_string (char *str, struct tlv **parse_tree_result);
 int yylex (void);
 void decode_file (char *file);
 int encode_one_file (char *input_file, char *output_file,
-		       unsigned char *key, unsigned int keylen, int encode_docsis, unsigned int hash);
+		       unsigned char *key, unsigned int keylen, int encode_docsis, unsigned int hash,
+		       const char *hash_oid);
 char *get_output_name (char *input_path, char *new_extension);
 
 #endif /* __DOCSIS_H */

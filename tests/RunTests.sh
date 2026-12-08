@@ -146,3 +146,11 @@ do
   rm -f $TEST.cm.new $TEST.conf.new $TEST.log
 done
 rm -f dialplan.txt dialplan_output.txt
+# MTA config-hash tests (-na/-eu/-H)
+if [ -x ./TestMtaHash.sh ]; then
+  ./TestMtaHash.sh || {
+    if [ $ALLOW_FAILED = FALSE ]; then
+      exit -1;
+    fi
+  }
+fi
