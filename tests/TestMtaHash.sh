@@ -37,6 +37,10 @@ check_oid "$TMP/na.cm" ".1.3.6.1.4.1.4491.2.2.1.1.2.7.0" "-na"
 "$DOCSIS" -eu -p "$CFG" "$TMP/eu.cm" >/dev/null 2>&1 || fail "-eu encode"
 check_oid "$TMP/eu.cm" ".1.3.6.1.4.1.7432.1.1.2.9.0" "-eu"
 
+# IETF (-ietf)
+"$DOCSIS" -ietf -p "$CFG" "$TMP/ietf.cm" >/dev/null 2>&1 || fail "-ietf encode"
+check_oid "$TMP/ietf.cm" ".1.3.6.1.2.1.140.1.2.11.0" "-ietf"
+
 # Custom numeric OID (-H)
 "$DOCSIS" -H .1.3.6.1.2.1.140.1.2.11.0 -p "$CFG" "$TMP/h.cm" >/dev/null 2>&1 \
   || fail "-H numeric encode"

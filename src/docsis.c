@@ -160,6 +160,8 @@ add_mta_hash (unsigned char *tlvbuf, unsigned int tlvbuflen, unsigned int hash,
     oid = ".1.3.6.1.4.1.4491.2.2.1.1.2.7.0";
   } else if (hash == 2) {
     oid = ".1.3.6.1.4.1.7432.1.1.2.9.0";
+  } else if (hash == 3) {
+    oid = ".1.3.6.1.2.1.140.1.2.11.0";
   } else {
     return tlvbuflen;
   }
@@ -317,9 +319,9 @@ usage ()
 	"	-M \"PATH1:PATH2\"\n"
 	"		Specify the SNMP MIB directory when encoding or decoding configuration\n"
 	"		files.\n\n"
-	"	-na | -eu\n"
-	"		Adds CableLabs PacketCable or Excentis EuroPacketCable SHA1 hash\n"
-	"		when encoding an MTA config file.\n\n"
+	"	-na | -eu | -ietf\n"
+	"		Adds CableLabs PacketCable, Excentis EuroPacketCable or IETF\n"
+	"		PacketCable SHA1 hash when encoding an MTA config file.\n\n"
 	"	-H <OID>\n"
 	"		Adds a PacketCable SHA1 hash using the given config-hash OID\n"
 	"		(numeric or symbolic) when encoding an MTA config file.\n\n"
@@ -393,12 +395,20 @@ main (int argc, char *argv[])
       continue;
     }
 
+    if (!strcmp (argv[0], "-ietf")) {
+      if (hash) {
+        usage();
+      }
+      hash = 3;
+      continue;
+    }
+
     if (!strcmp (argv[0], "-H")) {
       if (argc < 2 || hash) {
         usage();
       }
       custom_hash_oid = argv[1];
-      hash = 3;
+      hash = 4;
       argc--; argv++;
       continue;
     }
@@ -606,6 +616,8 @@ int encode_one_file ( char *input_file, char *output_file,
       printf("Adding NA ConfigHash to MTA file.\n");
     else if (hash == 2)
       printf("Adding EU ConfigHash to MTA file.\n");
+    else if (hash == 3)
+      printf("Adding IETF ConfigHash to MTA file.\n");
     else
       printf("Adding custom ConfigHash to MTA file.\n");
     buflen = add_mta_hash (buffer, buflen, hash, hash_oid);
