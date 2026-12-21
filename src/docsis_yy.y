@@ -38,6 +38,7 @@ extern unsigned int line; 	/* current line number, defined in a.l */
 extern struct tlv *global_tlvtree_head; /* Global list of all config TLVs */
 extern symbol_type *global_symtable;
 extern FILE *yyin;
+extern void yyrestart (FILE *);
 
 struct tlv *_my_tlvtree_head;
 
@@ -685,7 +686,30 @@ int parse_config_file ( char *file, struct tlv **parse_tree_result )
 	return -1;
   }
 
-  yyin = cf ;
+  yyrestart (cf) ;
+#ifdef DEBUG
+  yydebug = 1;
+#endif
+  rval = yyparse();
+  if (!rval) *parse_tree_result = _my_tlvtree_head;
+  if (cf != stdin)
+    fclose(cf);
+  return rval;
+}
+
+int parse_config_string ( char *str, struct tlv **parse_tree_result )
+{
+  FILE *cf;
+  int rval;
+
+  cf = fmemopen (str, strlen (str), "r");
+  if (cf == NULL)
+  {
+	fprintf (stderr, "docsis: Can't create input stream\n" );
+	return -1;
+  }
+
+  yyrestart (cf) ;
 #ifdef DEBUG
   yydebug = 1;
 #endif

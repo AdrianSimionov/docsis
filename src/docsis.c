@@ -138,25 +138,62 @@ add_cmts_mic (unsigned char *tlvbuf, unsigned int tlvbuflen,
 }
 
 static unsigned int
-add_mta_hash (unsigned char *tlvbuf, unsigned int tlvbuflen, unsigned int hash) {
+add_mta_hash (unsigned char *tlvbuf, unsigned int tlvbuflen, unsigned int hash,
+              const char *hash_oid) {
   SHA_CTX shactx;
   unsigned char hash_value[SHA_DIGEST_LENGTH];
+  unsigned char hash_tlv[TLV_VSIZE + 8];
+  unsigned int hash_tlv_len;
+  char hash_hex[SHA_DIGEST_LENGTH * 2 + 1];
+  char *snippet;
+  struct tlv *hash_tree = NULL;
+  const char *oid;
+  int i;
 
   SHA1_Init(&shactx);
   SHA1_Update(&shactx, tlvbuf, tlvbuflen);
   SHA1_Final(hash_value, &shactx);
 
-  if (hash == 1) {
-    memcpy (tlvbuf + tlvbuflen - 3, "\x0b\x28\x30\x26\x06\x0e\x2b\x06\x01\x04\x01\xa3\x0b\x02\x02\x01\x01\x02\x07\x00\x04\x14", 22);
-    tlvbuflen += 19;
-  }
-  if (hash == 2) {
-    memcpy (tlvbuf + tlvbuflen - 3, "\x0b\x26\x30\x24\x06\x0c\x2b\x06\x01\x04\x01\xba\x08\x01\x01\x02\x09\x00\x04\x14", 20);
-    tlvbuflen += 17;
+  if (hash_oid != NULL) {
+    oid = hash_oid;
+  } else if (hash == 1) {
+    oid = ".1.3.6.1.4.1.4491.2.2.1.1.2.7.0";
+  } else if (hash == 2) {
+    oid = ".1.3.6.1.4.1.7432.1.1.2.9.0";
+  } else if (hash == 3) {
+    oid = ".1.3.6.1.2.1.140.1.2.11.0";
+  } else {
+    return tlvbuflen;
   }
 
-  memcpy (tlvbuf + tlvbuflen, hash_value, SHA_DIGEST_LENGTH);
-  tlvbuflen += SHA_DIGEST_LENGTH;
+  for (i = 0; i < SHA_DIGEST_LENGTH; i++)
+    sprintf (hash_hex + i * 2, "%02x", hash_value[i]);
+  hash_hex[SHA_DIGEST_LENGTH * 2] = '\0';
+
+  snippet = malloc (strlen (oid) + strlen (hash_hex) + 64);
+  if (snippet == NULL) {
+    fprintf (stderr, "docsis: error: out of memory\n");
+    exit (-1);
+  }
+  sprintf (snippet, "Main { SnmpMibObject %s HexString 0x%s; }", oid, hash_hex);
+
+  if (parse_config_string (snippet, &hash_tree) || hash_tree == NULL) {
+    fprintf (stderr, "docsis: error: failed to build config hash TLV for OID %s\n", oid);
+    free (snippet);
+    exit (-1);
+  }
+  free (snippet);
+
+  hash_tlv_len = flatten_tlvsubtree (hash_tlv, 0, hash_tree);
+  if (hash_tlv_len > 255) {
+    fprintf (stderr, "docsis: error: config hash TLV is too long (%u bytes)\n",
+             hash_tlv_len);
+    exit (-1);
+  }
+
+  tlvbuflen -= 3;
+  memcpy (tlvbuf + tlvbuflen, hash_tlv, hash_tlv_len);
+  tlvbuflen += hash_tlv_len;
   memcpy (tlvbuf + tlvbuflen, "\xfe\x01\xff", 3);
   tlvbuflen += 3;
 
@@ -282,9 +319,12 @@ usage ()
 	"	-M \"PATH1:PATH2\"\n"
 	"		Specify the SNMP MIB directory when encoding or decoding configuration\n"
 	"		files.\n\n"
-	"	-na | -eu\n"
-	"		Adds CableLabs PacketCable or Excentis EuroPacketCable SHA1 hash\n"
-	"		when encoding an MTA config file.\n\n"
+	"	-na | -eu | -ietf\n"
+	"		Adds CableLabs PacketCable, Excentis EuroPacketCable or IETF\n"
+	"		PacketCable SHA1 hash when encoding an MTA config file.\n\n"
+	"	-H <OID>\n"
+	"		Adds a PacketCable SHA1 hash using the given config-hash OID\n"
+	"		(numeric or symbolic) when encoding an MTA config file.\n\n"
 	"	-dialplan\n"
 	"		Adds a PC20 dialplan from an external file called \"dialplan.txt\" in\n"
 	"		the current directory.\n\n"
@@ -303,7 +343,7 @@ main (int argc, char *argv[])
 {
   unsigned char key[65];
   FILE *kf;
-  char *config_file=NULL, *key_file=NULL, *output_file=NULL, *extension_string=NULL, *custom_mibs=NULL;
+  char *config_file=NULL, *key_file=NULL, *output_file=NULL, *extension_string=NULL, *custom_mibs=NULL, *custom_hash_oid=NULL;
   unsigned int keylen = 0;
   unsigned int encode_docsis = FALSE, decode_bin = FALSE, hash = 0;
   int i;
@@ -352,6 +392,24 @@ main (int argc, char *argv[])
         usage();
       }
       hash = 2;
+      continue;
+    }
+
+    if (!strcmp (argv[0], "-ietf")) {
+      if (hash) {
+        usage();
+      }
+      hash = 3;
+      continue;
+    }
+
+    if (!strcmp (argv[0], "-H")) {
+      if (argc < 2 || hash) {
+        usage();
+      }
+      custom_hash_oid = argv[1];
+      hash = 4;
+      argc--; argv++;
       continue;
     }
 
@@ -466,7 +524,7 @@ main (int argc, char *argv[])
 			}
 
 			fprintf(stderr, "Processing input file %s: output to  %s\n",argv[i], output_file);
-			if (encode_one_file (argv[i], output_file, key, keylen, encode_docsis, hash)) {
+			if (encode_one_file (argv[i], output_file, key, keylen, encode_docsis, hash, custom_hash_oid)) {
 				exit(2);
 			}
 			free (output_file);
@@ -480,7 +538,7 @@ main (int argc, char *argv[])
 				continue;
 			}
 			fprintf (stderr, "Processing input file %s: output to  %s\n",argv[i], output_file);
-			if (encode_one_file (argv[i], output_file, key, keylen, encode_docsis, hash)) {
+			if (encode_one_file (argv[i], output_file, key, keylen, encode_docsis, hash, custom_hash_oid)) {
 				exit(2);
 			}
 			free (output_file);
@@ -488,7 +546,7 @@ main (int argc, char *argv[])
 		}
 	}
   } else {
-	if (encode_one_file (config_file, output_file, key, keylen, encode_docsis, hash)) {
+	if (encode_one_file (config_file, output_file, key, keylen, encode_docsis, hash, custom_hash_oid)) {
 		exit(2);
 	}
 	/* encode argv[1] */
@@ -499,7 +557,8 @@ main (int argc, char *argv[])
 }
 
 int encode_one_file ( char *input_file, char *output_file,
-	 		unsigned char *key, unsigned int keylen, int encode_docsis, unsigned int hash)
+	 		unsigned char *key, unsigned int keylen, int encode_docsis, unsigned int hash,
+			const char *hash_oid)
 {
   int parse_result=0;
   unsigned int buflen;
@@ -552,13 +611,16 @@ int encode_one_file ( char *input_file, char *output_file,
     buflen = add_dialplan (buffer, buflen);
   }
 
-  if (hash == 1) {
-    printf("Adding NA ConfigHash to MTA file.\n");
-    buflen = add_mta_hash (buffer, buflen, hash);
-  }
-  if (hash == 2) {
-    printf("Adding EU ConfigHash to MTA file.\n");
-    buflen = add_mta_hash (buffer, buflen, hash);
+  if (hash) {
+    if (hash == 1)
+      printf("Adding NA ConfigHash to MTA file.\n");
+    else if (hash == 2)
+      printf("Adding EU ConfigHash to MTA file.\n");
+    else if (hash == 3)
+      printf("Adding IETF ConfigHash to MTA file.\n");
+    else
+      printf("Adding custom ConfigHash to MTA file.\n");
+    buflen = add_mta_hash (buffer, buflen, hash, hash_oid);
   }
 
   fprintf (stdout, "Final content of config file:\n");
